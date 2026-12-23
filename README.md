@@ -43,6 +43,18 @@ current step + the flight's single largest roll-rate spike, at the same instant)
 using the EKF's own innovation-consistency signal), and an honest statement of what the telemetry
 can't tell you. This write-up matters more than any of the code above it.
 
+## Interactive dashboard
+
+```bash
+streamlit run dashboard/app.py
+```
+
+Three views, all driven by the same DuckDB store and pipeline code as the written investigation
+(not a separate, prettified summary of it): a dataset overview (data-quality issues and sample-rate
+spread across all 69 flights), a single-flight inspector (pick any flight, see its aligned signals,
+raw-vs-filtered current, and its specific data-quality findings), and a SQL console for ad-hoc
+queries against the processed data.
+
 ## Querying the dataset with SQL
 
 ```python
