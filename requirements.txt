@@ -6,3 +6,5 @@ matplotlib
 duckdb
 pytest
 streamlit
+openpyxl
+tabulate

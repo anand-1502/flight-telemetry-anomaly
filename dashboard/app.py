@@ -21,9 +21,11 @@ from flight_anomaly.align import align_flight
 from flight_anomaly.filtering import lowpass
 from flight_anomaly.ingest import load_flight, topic_rate_hz
 from flight_anomaly.quality import run_all_checks
+from flight_anomaly.sim_to_real import SIGNALS, add_gyro_rate_magnitude, window_flight
 
 DB_PATH = ROOT / "data" / "processed" / "flights.duckdb"
 RAW_DIR = ROOT / "data" / "raw"
+RFLYMAD_RAW_DIR = ROOT / "data" / "raw" / "rflymad"
 
 st.set_page_config(page_title="Flight Telemetry Anomaly Dashboard", layout="wide")
 st.title("UAV Flight-Telemetry Anomaly Dashboard")
@@ -58,8 +60,8 @@ def load_class_summary() -> pd.DataFrame:
     """).fetchdf()
 
 
-tab_overview, tab_flight, tab_sql = st.tabs(
-    ["Dataset overview", "Single-flight inspector", "Query the data (SQL)"]
+tab_overview, tab_flight, tab_sim_real, tab_sql = st.tabs(
+    ["Dataset overview", "Single-flight inspector", "Sim vs Real", "Query the data (SQL)"]
 )
 
 # ---------------------------------------------------------------- overview
@@ -130,6 +132,60 @@ with tab_flight:
                  for i in issues]
             )
             st.dataframe(issues_df, use_container_width=True)
+
+# ---------------------------------------------------------------- sim vs real
+with tab_sim_real:
+    con = get_con()
+    tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+    if "rflymad_flights" not in tables:
+        st.warning(
+            "No sim-to-real comparison data in this DuckDB file yet -- run "
+            "`python scripts/build_sim_to_real.py` after downloading the RflyMAD "
+            "subset (see README; the raw dataset isn't committed to this repo, "
+            "per its non-commercial-use license)."
+        )
+    else:
+        st.caption(
+            "RflyMAD motor-fault flights: 5 software-in-the-loop (SIL) simulations vs. "
+            "5 real flights, same fault type and flight maneuvers. Each pair is aligned on "
+            "its own fault-injection time (SIL: ground truth; real: a GPS/flight-mode time "
+            "anchor -- see README for how each was found)."
+        )
+        rflymad_flights = con.execute("SELECT * FROM rflymad_flights ORDER BY source, flight_status").fetchdf()
+        st.dataframe(rflymad_flights, use_container_width=True)
+
+        st.markdown("**Signal overlay: SIL vs. real, aligned on the fault**")
+        signal_labels = {
+            "gyro_rate_mag": "Gyro rate magnitude (rad/s)",
+            "battery_status.current_a": "Battery current (A)",
+            "vehicle_local_position.z": "Altitude, NED z (m)",
+        }
+        safe_names = {s: s.replace(".", "_").replace("[", "").replace("]", "") for s in SIGNALS}
+        chosen_label = st.selectbox("Signal", list(signal_labels.values()))
+        chosen_signal = next(k for k, v in signal_labels.items() if v == chosen_label)
+        overlay_path = (
+            ROOT / "reports" / "sim_to_real" / "plots" / f"overlay_{safe_names[chosen_signal]}.png"
+        )
+        if overlay_path.exists():
+            st.image(str(overlay_path))
+        else:
+            st.info("Overlay plot not found -- re-run scripts/build_sim_to_real.py.")
+
+        st.markdown("**Sim-to-real gap by signal and metric** (real vs. SIL; mean, std, 95% bootstrap CI)")
+        gap_df = con.execute(
+            "SELECT * FROM rflymad_sim_to_real_gap ORDER BY signal, metric"
+        ).fetchdf()
+        st.dataframe(gap_df.round(3), use_container_width=True)
+        st.caption(
+            "ratio/diff are real-vs-SIL for peak_deviation, time_to_peak_s, rmse_post and "
+            "baseline_std; the detection_latency_s rows give SIL's and real's own latency "
+            "distributions directly (no paired ratio -- some flights never cross the "
+            "detector's threshold, so n_pairs there can be less than 5)."
+        )
+
+        detection_path = ROOT / "reports" / "sim_to_real" / "plots" / "detection_latency.png"
+        if detection_path.exists():
+            st.image(str(detection_path))
 
 # ---------------------------------------------------------------- sql
 with tab_sql:

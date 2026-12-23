@@ -61,6 +61,88 @@ spread across all 69 flights), a single-flight inspector (pick any flight, see i
 raw-vs-filtered current, and its specific data-quality findings), and a SQL console for ad-hoc
 queries against the processed data.
 
+## Sim-to-Real Comparison
+
+5 software-in-the-loop (SIL) motor-fault flights vs. 5 real motor-fault flights, same flight
+maneuvers (hover, circling, waypoint, velocity-control, acceleration), from the public
+[RflyMAD](https://rfly-openha.github.io/documents/4_resources/dataset.html) dataset (Beihang
+University's Reliable Flight Control Group; see *Dataset and license* below). The goal: quantify
+*where and how much* a simulated fault diverges from the same fault in a real flight, using the
+exact same ingest/align/quality/filter pipeline above — no separate code path for "real" data.
+
+**Aligning on the fault.** Each case's `TestInfo` gives a fault-injection time, but only *relative*
+to when its pre-programmed control sequence started — not the ULog's own clock. Each source needed
+a different anchor to resolve that to an absolute flight time:
+- **SIL**: the sim logs ground truth (`UAVState_data.csv`), including a `fault_state` flag. Its own
+  `uavTime` turned out to equal the ULog's `t_s` directly (same simulator clock) — confirmed by
+  checking that onset against the raw telemetry, not just trusting the arithmetic.
+- **Real**: no such ground truth exists for a real fault. Instead: `mavros`'s `state.csv` gives the
+  Unix time the vehicle entered OFFBOARD mode (the control sequence's t=0); a GPS message already in
+  the flight's own ULog gives one `(t_s, unix_time)` pair to convert that into the ULog's own clock;
+  `TestInfo`'s relative fault time is added from there.
+
+Both methods were spot-checked against the raw gyro-rate signal for several flights (not just one) —
+in every case, a clear rate spike appears within ~1s of the computed onset, including for a 411-second
+real flight where a small anchor error would have shown up as a large absolute miss. See
+`src/flight_anomaly/rflymad.py` for the full method.
+
+**Metrics** (`src/flight_anomaly/sim_to_real.py`), computed per flight in a window from 10s before to
+20s after the fault, then compared real-vs-SIL across the 5 matched flight-maneuver pairs with a 95%
+bootstrap CI: peak deviation from the pre-fault baseline, time to peak, post-fault RMSE, pre-fault
+baseline noise (std), and detection latency — the time from fault injection until a rolling z-score
+check on gyro-rate magnitude first flags a sustained deviation. (The project's existing missing/
+stale/out-of-range checks target sensor *failures*, not this kind of dynamic deviation, so this is a
+small, explicit extension of the same idea, scoped to this comparison — not a claim that `quality.py`
+itself now does fault detection.)
+
+**Headline findings**, from the actual numbers in
+[`reports/sim_to_real/sim_to_real_gap.csv`](reports/sim_to_real/sim_to_real_gap.csv):
+- **Real pre-fault telemetry is far noisier than SIL's**: baseline gyro-rate noise (std) is about
+  **17x higher in real flights** (ratio mean 16.96, 95% CI 2.81–32.36, n=5 pairs) — SIL's simulated
+  gyro noise floor is close to zero, which is itself a finding about the simulator, not just the fault.
+- **The fault's peak rotational-rate signature is somewhat smaller in reality than in simulation**:
+  real's peak gyro-rate deviation is about **81% of SIL's** (ratio mean 0.81, 95% CI 0.53–1.05, n=5) —
+  consistent, moderate direction, but the CI still spans 1.0, so "SIL slightly over-predicts fault
+  severity" is a lean, not a certainty, at this sample size.
+- **Detection latency is highly bimodal, not a single number**: the z-score detector catches the fault
+  almost instantly (≤0.065s) in 3 of 5 SIL flights and 1 of 5 real flights — but never crosses its
+  threshold at all in the other 6 (most often the noisier real flights, and SIL's own noisiest
+  maneuver). A single mean latency would hide that split, so both counts are reported, not just a
+  mean.
+
+See the full table (every signal × metric) in
+[`reports/sim_to_real/summary.md`](reports/sim_to_real/summary.md), and the signal-overlay and
+detection-latency plots in [`reports/sim_to_real/plots/`](reports/sim_to_real/plots/) — also viewable
+in the dashboard's **Sim vs Real** tab.
+
+**Assumptions & limitations (sim-to-real specifically):**
+- **n=5 matched pairs.** Every ratio/CI above is from 5 flight-maneuver pairs — enough to see a
+  direction, not enough to treat any single ratio as precise. Bootstrap CIs are reported throughout
+  specifically so that imprecision stays visible instead of hidden behind a point estimate.
+- **Real flights have no fault-state ground truth.** The real fault-onset time is a computed estimate
+  (GPS + flight-mode anchor + the dataset's own relative timing), not an independently logged flag
+  like SIL's. It was checked against the raw signal for multiple flights, but it is not certified
+  ground truth the way SIL's is.
+- **The detection latency threshold (z > 4, held ≥0.3s) was chosen once, by hand, and not tuned
+  per-source.** That it works far more often on SIL than on real data is itself a partial finding
+  (real telemetry's higher noise floor demands a different, probably adaptive, threshold) — not
+  evidence that the fault is undetectable in those 6 cases.
+- **Battery current shows essentially no response in the SIL motor-fault simulation** (it stays flat
+  while the real flights' current visibly moves) — this looks like the SIL fault model doesn't
+  perturb simulated battery current for this fault type, not a pipeline bug; it's reported in the
+  full table rather than hidden, and the current-signal ratios should be read with that in mind.
+- **The sim-to-real build step does not run in CI.** Unlike the single-flight report above, RflyMAD
+  has no scriptable download (see below) — CI can't fetch it unattended, so
+  `reports/sim_to_real/` here is committed as generated output, not regenerated on every push.
+
+**Dataset and license.** RflyMAD is downloaded manually from Beihang University's own distribution
+page (no mirror) — see `scripts/build_sim_to_real.py`'s docstring for the exact files used. It is
+copyright Beihang University's Reliable Flight Control Group and licensed for **non-commercial use
+only**; the page gives no redistribution grant, so **no RflyMAD file is committed to this repo** —
+only the aggregated statistics and plots this script derives from it (`reports/sim_to_real/`). To
+reproduce: download the dataset's `SampleData_SIL.zip` and `SampleData_Real.zip`, extract them to
+`data/raw/rflymad/{SIL,Real}/`, then run `python scripts/build_sim_to_real.py`.
+
 ## Querying the dataset with SQL
 
 ```python
@@ -96,11 +178,14 @@ python scripts/download_subset.py      # pulls the flights listed in data/subset
 python scripts/build_dataset_db.py     # builds data/processed/flights.duckdb
 python scripts/run_report.py data/raw/<some_flight>.ulg --label "Normal"
 pytest                                  # unit tests for alignment, quality checks, filtering
+
+# Sim-to-real comparison (needs a manual RflyMAD download first -- see that section above)
+python scripts/build_sim_to_real.py
 ```
 
 ## Status
 
-In progress. Current state: ingestion, alignment, data-quality checks, filtering, the DuckDB store,
-the automated report generator, CI, and one full deep-dive investigation are done. Planned next: a
-second investigation on an "Altitude" labeled flight, and (if a suitable sim-paired flight is found)
-a direct simulated-vs-observed comparison.
+Ingestion, alignment, data-quality checks, filtering, the DuckDB store, the automated report
+generator, CI, one full deep-dive investigation, the interactive dashboard, and a 5-vs-5 sim-to-real
+comparison on RflyMAD motor-fault flights are all done. Planned next: a second deep-dive investigation
+on an "Altitude" labeled UAV-SEAD flight.
