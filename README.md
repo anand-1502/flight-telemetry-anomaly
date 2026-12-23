@@ -1,5 +1,7 @@
 # UAV Flight-Telemetry Anomaly Analysis
 
+**[Live dashboard](https://flight-telemetry-anomaly-anand.streamlit.app/)**
+
 A small pipeline for turning raw, multi-rate UAV flight logs into: an aligned, SQL-queryable
 dataset; automated data-quality checks; and a post-flight report generated with one command.
 Built to mirror how flight/test data actually gets investigated — not a model-accuracy exercise.
@@ -44,6 +46,10 @@ using the EKF's own innovation-consistency signal), and an honest statement of w
 can't tell you. This write-up matters more than any of the code above it.
 
 ## Interactive dashboard
+
+**Live: [flight-telemetry-anomaly-anand.streamlit.app](https://flight-telemetry-anomaly-anand.streamlit.app/)**
+
+Or run it locally:
 
 ```bash
 streamlit run dashboard/app.py
