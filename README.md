@@ -55,11 +55,19 @@ Or run it locally:
 streamlit run dashboard/app.py
 ```
 
-Three views, all driven by the same DuckDB store and pipeline code as the written investigation
-(not a separate, prettified summary of it): a dataset overview (data-quality issues and sample-rate
-spread across all 69 flights), a single-flight inspector (pick any flight, see its aligned signals,
-raw-vs-filtered current, and its specific data-quality findings), and a SQL console for ad-hoc
-queries against the processed data.
+Four tabs, all driven by the same DuckDB store and pipeline code used above (not a separate,
+prettified summary of it):
+
+1. **Dataset overview** -- data-quality issues and sample-rate spread across all 69 UAV-SEAD flights.
+2. **Single-flight inspector** -- pick any flight, see its aligned signals, raw-vs-filtered current,
+   and its specific data-quality findings.
+3. **Sim vs Real** -- the RflyMAD sim-to-real comparison described in the section below: the 10-flight
+   summary table, the signal-overlay plots (choose a signal, see SIL vs. real around the fault), and
+   the sim-to-real gap table with bootstrap CIs. On the live deployment this tab reads pre-generated
+   results committed to the repo (`reports/sim_to_real/`) -- the raw RflyMAD files themselves are
+   never present there, for the license reason explained below.
+4. **Query the data (SQL)** -- a SQL console against the full DuckDB file (both datasets' tables), for
+   ad-hoc questions beyond what the other tabs show.
 
 ## Sim-to-Real Comparison
 

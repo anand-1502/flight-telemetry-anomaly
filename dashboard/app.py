@@ -30,10 +30,24 @@ RFLYMAD_RAW_DIR = ROOT / "data" / "raw" / "rflymad"
 st.set_page_config(page_title="Flight Telemetry Anomaly Dashboard", layout="wide")
 st.title("UAV Flight-Telemetry Anomaly Dashboard")
 st.caption(
-    "Multi-rate PX4 flight logs (UAV-SEAD), aligned onto one timeline with automated "
-    "data-quality checks. Built to answer 'what happened, and how sure am I' -- not to "
-    "report a model accuracy number."
+    "Multi-rate PX4 flight logs, aligned onto one timeline with automated data-quality "
+    "checks. Built to answer 'what happened, and how sure am I' -- not to report a model "
+    "accuracy number. Two datasets are covered here: **UAV-SEAD** (real flights, labeled fault "
+    "classes -- first two tabs) and **RflyMAD** (matched simulated-vs-real motor-fault flights -- "
+    "the Sim vs Real tab)."
 )
+with st.expander("What's in each tab"):
+    st.markdown(
+        "- **Dataset overview** -- data-quality issues and sample-rate spread across all 69 "
+        "UAV-SEAD flights.\n"
+        "- **Single-flight inspector** -- pick any UAV-SEAD flight, see its aligned signals, "
+        "raw-vs-filtered current, and its data-quality findings.\n"
+        "- **Sim vs Real** -- 5 simulated (SIL) vs. 5 real RflyMAD flights with the same motor "
+        "fault: a summary table, signal overlays around the fault, and a sim-to-real gap table "
+        "with bootstrap confidence intervals. See the GitHub README's *Sim-to-Real Comparison* "
+        "section for the full method and headline findings.\n"
+        "- **Query the data (SQL)** -- a SQL console over the whole DuckDB file (both datasets)."
+    )
 
 
 @st.cache_resource
@@ -153,6 +167,14 @@ with tab_sim_real:
         )
         rflymad_flights = con.execute("SELECT * FROM rflymad_flights ORDER BY source, flight_status").fetchdf()
         st.dataframe(rflymad_flights, use_container_width=True)
+        st.caption(
+            "`fault_onset_t_s`: when the fault starts, on that flight's own ULog clock. "
+            "`fault_onset_method`: `ground_truth` (SIL -- read directly from the simulator's own "
+            "fault flag) or `gps_mode_anchor` (real -- computed from a GPS time reference and the "
+            "flight-mode switch into the test sequence; see README). `detection_latency_s`: how "
+            "long after the fault a simple statistical check first flags it -- blank means it "
+            "never crossed the detector's threshold for that flight."
+        )
 
         st.markdown("**Signal overlay: SIL vs. real, aligned on the fault**")
         signal_labels = {
@@ -172,6 +194,24 @@ with tab_sim_real:
             st.info("Overlay plot not found -- re-run scripts/build_sim_to_real.py.")
 
         st.markdown("**Sim-to-real gap by signal and metric** (real vs. SIL; mean, std, 95% bootstrap CI)")
+        with st.expander("What these columns mean"):
+            st.markdown(
+                "- **peak_deviation** -- how far the signal swings from its pre-fault baseline at "
+                "its worst point after the fault.\n"
+                "- **time_to_peak_s** -- how long after the fault that worst point happens.\n"
+                "- **rmse_post** -- how far the signal sits from baseline on average over the whole "
+                "post-fault window (not just at the peak).\n"
+                "- **baseline_std** -- how noisy the signal already was *before* the fault -- the "
+                "noise floor each source starts from.\n"
+                "- **ratio_mean / ratio_ci_lo / ratio_ci_hi** -- real \u00f7 SIL for that metric, "
+                "averaged across the 5 matched flights, with a 95% bootstrap confidence interval. "
+                "A ratio of 1.0 means real and SIL agree on that metric.\n"
+                "- **diff_mean / diff_ci_lo / diff_ci_hi** -- the same comparison as a plain "
+                "difference (real \u2212 SIL) instead of a ratio.\n"
+                "- **n_pairs** -- how many of the 5 flight-maneuver pairs that row's number is "
+                "actually based on (fewer than 5 means a signal or detection was missing for some "
+                "flight)."
+            )
         gap_df = con.execute(
             "SELECT * FROM rflymad_sim_to_real_gap ORDER BY signal, metric"
         ).fetchdf()
