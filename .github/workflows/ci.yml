@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-and-report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: pytest -q
+
+      - name: Download one sample flight log
+        run: |
+          mkdir -p data/raw
+          curl -sL -o "data/raw/2018-06-04__18_05_54.ulg" \
+            "https://huggingface.co/datasets/jzx5496/uav-flight-anomaly-dataset/resolve/main/ulg_files/2018-06-04/18_05_54.ulg"
+
+      - name: Generate post-flight report (manual -> automated analysis, on every push)
+        run: python scripts/run_report.py data/raw/2018-06-04__18_05_54.ulg --label "Mechanical (CI sample)"
+
+      - name: Upload report as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sample-flight-report
+          path: reports/2018-06-04__18_05_54/

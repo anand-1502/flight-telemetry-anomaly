@@ -1,0 +1,7 @@
+pyulog
+pandas
+numpy
+scipy
+matplotlib
+duckdb
+pytest
