@@ -1,5 +1,8 @@
 .venv/
 __pycache__/
 *.pyc
-data/raw/
+data/raw/*
+!data/raw/2018-06-04__18_05_54.ulg
+!data/raw/2018-06-04__18_15_21.ulg
+!data/raw/2018-06-04__18_21_53.ulg
 .DS_Store
